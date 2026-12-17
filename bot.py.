@@ -1,1 +1,95 @@
 
+import os
+import random
+import sqlite3
+
+from telegram import Update
+from telegram.ext import (
+    Application,
+    CommandHandler,
+    ContextTypes
+)
+
+TOKEN = os.environ["BOT_TOKEN"]
+
+DB_PATH = "/var/data/solarballs.db"
+os.makedirs("/var/data", exist_ok=True)
+
+db = sqlite3.connect(DB_PATH)
+cursor = db.cursor()
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS collection (
+    user_id INTEGER,
+    name TEXT,
+    rarity TEXT
+)
+""")
+db.commit()
+
+cards = {
+    "Обычная": ["Меркурий", "Марс"],
+    "Необычная": ["Венера", "Уран"],
+    "Редкая": ["Нептун", "Земля"],
+    "Эпическая": ["Юпитер"],
+    "Легендарная": ["Сатурн"],
+    "Мифическая": ["Солнце"],
+    "Секретная": ["Чёрная дыра", "Облако Оорта"]
+}
+
+rarities = list(cards.keys())
+chances = [45, 25, 15, 8, 4, 2, 1]
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "🌌 Добро пожаловать в SOLARBALLS CARDS BOT!\n\n"
+        "/get — получить карточку\n"
+        "/collection — моя коллекция"
+    )
+
+async def get_card(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    rarity = random.choices(rarities, weights=chances)[0]
+    name = random.choice(cards[rarity])
+    user_id = update.effective_user.id
+
+    cursor.execute(
+        "INSERT INTO collection (user_id, name, rarity) VALUES (?, ?, ?)",
+        (user_id, name, rarity)
+    )
+    db.commit()
+
+    await update.message.reply_text(
+        f"🎴 НОВАЯ КАРТОЧКА!\n\n"
+        f"🪐 Объект: {name}\n"
+        f"⭐ Редкость: {rarity}"
+    )
+
+async def collection(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+
+    cursor.execute(
+        "SELECT name, rarity FROM collection WHERE user_id = ?",
+        (user_id,)
+    )
+    cards_list = cursor.fetchall()
+
+    if not cards_list:
+        await update.message.reply_text("📚 Твоя коллекция пока пуста!")
+        return
+
+    result = "📚 ТВОЯ КОЛЛЕКЦИЯ:\n\n"
+
+    for i, card in enumerate(cards_list, 1):
+        result += f"{i}. 🪐 {card[0]} — {card[1]}\n"
+
+    await update.message.reply_text(result)
+
+app = Application.builder().token(TOKEN).build()
+
+app.add_handler(CommandHandler("start", start))
+app.add_handler(CommandHandler("get", get_card))
+app.add_handler(CommandHandler("collection", collection))
+
+print("SOLARBALLS CARDS BOT запущен!")
+app.run_polling()
+
